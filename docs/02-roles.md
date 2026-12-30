@@ -11,7 +11,7 @@ replaced every couple of days (see `06-sweeps-watchdog-rotation.md`).
 | Session H       | Release builder, opened for a bounded piece of work with a closing date written into its listing |
 | Session I       | On call: metrics, alarms, dashboards. Standing, with no closing date |
 | Fresh reviewers | Subagents started for one push. They read the brief and the diff and give a verdict           |
-| The advisor     | Optional. A read-only assistant beside the owner: reads main and the session threads, recommends a default, drafts the owner's messages. It never pushes and never writes to a session |
+| The advisor     | Optional. Reads the repository, asks questions directly in session threads as the advisor and drafts decisions privately for the owner. |
 
 ## Rules that make the roles hold
 
@@ -28,6 +28,21 @@ replaced every couple of days (see `06-sweeps-watchdog-rotation.md`).
   the faster one does the rest. Write the choice down per letter.
 - **Temporary sessions close by date.** A temporary letter's listing carries its work and a hard
   cap. The push script refuses a session whose listing has lapsed.
+
+## Advisor messages and owner approval
+
+The advisor can read the repository but cannot edit files, commit or push. It can post
+as the advisor in a session thread to clarify a claim, ask for status or evidence, or
+challenge an assumption. Configure repository access and thread permissions separately.
+These rules alone do not enforce access.
+
+For example, the advisor can ask a builder, “Which check failed?” The builder can share
+redacted evidence. Neither the question nor the reply authorises changing the check.
+
+When a message would speak for the owner, the advisor gives the owner a private draft.
+The owner reviews it and manually posts the final wording under their own name in the
+session that will act. The advisor never posts on the owner's behalf. If the sender is
+unclear, confirm directly with the owner before treating a message as approval.
 
 ## What the owner keeps
 
