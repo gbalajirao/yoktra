@@ -74,6 +74,9 @@ Rules 14 and 15 use numbering specific to this reference.
 12. **Silent and stuck sessions are unblocked actively.** A session waiting on another schedules
     its own check-in, at most two hours ahead.
 13. **Write ahead.**
+    The advisor may read the repository and ask questions in threads under its own identity.
+    It cannot write to the repository or approve changes. It drafts owner messages privately.
+    Only the owner's manual post under their own name in the acting session can grant approval.
     Record the owner's words verbatim and push the entry before acting. Replace only prohibited
     values such as secrets, real phone numbers, personal identifiers and account or provider IDs
     with `[redacted: <kind>]`. Note each redaction in the Status line.
