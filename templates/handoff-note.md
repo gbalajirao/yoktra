@@ -24,3 +24,8 @@ and any actions that require fresh authorisation in the new session.
 ## Mistakes worth not repeating
 
 -
+
+## Open recoveries
+
+- <finding and evidence link>, responsible session, next checkpoint and verifier.
+  Identify any gated action the successor must ask about again.

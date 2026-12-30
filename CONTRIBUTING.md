@@ -22,7 +22,7 @@ support for `git worktree add --orphan`. No package installation is needed.
 
 ```sh
 node --test --test-name-pattern="^demo:" tests/lease.test.mjs
-node --test tests/lease.test.mjs
+node --test tests/*.test.mjs
 git diff --check
 ```
 

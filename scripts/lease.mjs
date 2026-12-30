@@ -30,8 +30,8 @@
  * and its turn never judge it again (the worked case is beside READY_BEHIND). The wait commit names
  * the checked tree and base in its author name (`checked <tree> on <base>`, READY_EMAIL), so its
  * one-line message stays the line older readers parse. This is readiness, not trust: the lander
- * checks the combined tree under the lease before any push, or keeps the earlier check when the
- * rebase brought in only check-inert commits (land.mjs).
+ * checks the combined tree under the lease before any push, or keeps the earlier check only on exact
+ * tree, base and required check evidence (land.mjs).
  *
  * The turn: while the lease is free it is reserved for the first live waiter, whatever its wait's
  * age, and another session's take is refused and joins the queue. That waiter has RESERVE_MS
@@ -700,7 +700,7 @@ export const READY_FIX =
  * commits and 2 h (tidies included, so roughly 1.5 landings, an approximation), this is looser in
  * code landings (3 non-tidy, about 3 landings) and slightly in age (130 against 120 minutes);
  * safety is unchanged, since the lander runs check:local again on the rebased tree under the lease
- * before any push (unless the rebase was inert). The median wait of 87 minutes then keeps its turn whatever the limits, since
+ * before any push (unless the exact pass still applies). The median wait of 87 minutes then keeps its turn whatever the limits, since
  * nothing judges it again: at its turn, 127 minutes after the check began, it may be 5 or more
  * non-tidy commits behind on a base over 3 h old, and it takes the lease, rebases and checks the
  * combined tree.
@@ -721,7 +721,7 @@ const READY_SCAN = 200;
  * behind it, and (unless none has landed on it) committed under READY_AGE_MS before `now`. A tidy
  * commit is one whose final trailer block, as git parses it, says `Tidy: pnpm tidy`, with a
  * `Tidy-now` and no `Reviewed-by`; a forged one on main only lets a staler check join. The lander
- * still checks under the lease, or keeps this check across an inert rebase (land.mjs): this is
+ * still checks under the lease, or reuses an exact pass (land.mjs): this is
  * readiness, not trust.
  */
 export function readiness(cwd, remote = 'origin', { now = Date.now() } = {}) {

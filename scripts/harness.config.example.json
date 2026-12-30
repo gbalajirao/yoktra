@@ -11,7 +11,7 @@
     "readyAtMostCommitsBehind": 3,
     "readyAtMostMinutesBehind": 130
   },
-  "lander": { "branch": "harness/land", "pollSeconds": 20, "renewWhenUnderMinutes": 10, "checkNeedsMinutes": 35 },
+  "lander": { "branch": "harness/land", "pollSeconds": 20, "renewWhenUnderMinutes": 10 },
   "reviewBudget": {
     "unitsPerSessionPerDay": 12,
     "unitsInAHeavyPeriod": 16,
