@@ -70,17 +70,42 @@ Polling never extends a turn.
 
 A session joins only when ready: its marker must record a pass for the tree it wants to land, on
 a main that is recent. This is readiness, not trust. After the rebase the lander checks the
-combined tree under the lease, unless the rebase brought in only commits that cannot change the
-check's result; then the earlier check stands. The full check itself writes the marker, so on that
-one path the marker is also what the landing rests on.
+combined tree under the lease unless it can reuse an exact pass.
+
+## Reusing a check
+
+This reference uses a stricter rule than a list of harmless paths. The check runner must
+invalidate any old marker before starting and atomically write `.harness-check` only after
+success. Use full lowercase Git object IDs and LF endings, including the final newline.
+
+```text
+<tree object ID>
+base: <main commit ID>
+pass: full
+pass: postgres
+```
+
+Omit the last line for a full check without the database lane. For `--postgres`, both
+lines are required, in order. A clean worktree, the exact tree and the same main ancestor
+are required. A changed base, extra line, missing result, duplicate or skip forces a fresh
+check. A legacy two-line marker can still qualify for the queue. A missing marker blocks
+admission. If your checks depend on mutable external inputs, disable reuse or bind those
+inputs too.
+
+Your push gate must independently derive required lanes from trusted rules, fetch and
+repeat the comparison before pushing, and refuse any mismatch. The reference lander
+uses the ordinary push path for reuse and retries a refused reuse once after reinstalling
+and checking again. A local marker assumes cooperating agents. Keep protected CI.
 
 ## The lander
 
 Waiting for a turn used to occupy the session. Now a detached process waits instead: it holds its
 own worktree, polls the lease, takes the turn, rebases, re-checks if it must, pushes, and
 releases. The session moves to its next item and reads the lander's log when it finishes. The
-lander renews the lease, once, before a check that would outlive it and before the push when
-little is left.
+lander looks before a check, every minute during it and before each push. It spends its one
+renewal only with under ten minutes left. Renewing six minutes into a 40-minute lease would
+extend it only to minute 46. Renewing at minute 31 extends it to minute 71. The 80-minute
+cap still applies. A push needs a confirmed lease with at least two minutes remaining.
 
 ## Design limits
 
@@ -88,8 +113,7 @@ little is left.
   minutes later. Every other exit tries to give it back and confirms that on a re-read; if the
   release itself fails, the log says so and the lease expires by itself.
 - The lease orders landings. It does not make them fast. When main moves under a waiter, the
-  waiter's check runs again; the list of paths that cannot change the verdict is what keeps that
-  from happening on every documentation push.
+  waiter's check runs again, even for a documentation change.
 - Anything that must not see main move (a release cut, for example) has to take the lease too, or
   tell the sessions to hold. Messages between sessions are too slow to rely on for that.
 - The hooks accept an unreviewed commit only on the lease branch, only with the empty tree, and

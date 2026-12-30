@@ -36,4 +36,4 @@ jobs:
             bash -n "$hook"
           done
       - name: Run lease regression tests and two-clone demo
-        run: node --test tests/lease.test.mjs
+        run: node --test tests/*.test.mjs

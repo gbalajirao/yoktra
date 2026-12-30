@@ -5,6 +5,7 @@
 | File                          | What it does                                                                                    | Imports that are not in this folder |
 | ----------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------- |
 | `lease.mjs`                   | The landing lease: take, wait, release, status; the queue and the two-minute turn; readiness    | none                                |
+| `landing-policy.mjs` | Renewal timing and exact check evidence for the lander | none |
 | `land-inputs.mjs` | Refresh the four local inputs in the dedicated landing worktree | none |
 | `land.mjs`                    | The background lander: its own worktree, waits for its turn, rebases, re-checks if needed, pushes | `check-lock`, `race-push`         |
 | `harness.config.example.json` | The main limits the scripts carry as constants, in one place. The scripts do not read it        |                                     |
@@ -13,13 +14,12 @@
 Read `lease.mjs` first. Its head comment is the specification, and the comment beside
 `READY_BEHIND` is a worked example of how two of its limits were sized from one day's landings.
 
-`land.mjs` calls `push.sh`, the full check and `base-gate.mjs` as child processes, and also needs two
+`land.mjs` calls `push.sh` and the full check as child processes, and also needs two
 small helpers. None of these helpers is in this folder:
 
 - `check-lock`: one full check per container at a time.
 - `race-push`: which commits need the tests that run on a real database.
-- `base-gate` and `fast-path`: pick the lane, and decide whether a check still stands after a
-  rebase.
+- Your trusted push gate selects the required lanes and repeats the [marker check](../docs/05-landing-lease.md#reusing-a-check) on the final inputs.
 - `log-rebase`: resolves an append conflict in the decisions log.
 
 ## Described in the notes, not yet in this folder
@@ -39,7 +39,7 @@ small helpers. None of these helpers is in this folder:
 `docs/` describes what each of these does and why. Until they are added, write your own from the
 notes; the lease and the review trailers are the two parts most worth taking first.
 
-## What to change in the two scripts
+## What to change in the scripts
 
 1. **Names.** `harness/lease` and `harness/land` are the branches. Ignore `.harness-session`,
    `.harness-born`, `.harness-id`, `.harness-id.new` and `.harness-check` in each checkout.

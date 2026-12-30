@@ -334,3 +334,94 @@ test('take and wait explain an existing identity lock and leave it untouched', a
   }
   assert.equal(await lease('status'), 'the lease: free');
 });
+
+// Run the actual lander against a local bare remote. Only the omitted project
+// adapters are stand-ins. The push spy never contacts an external service.
+async function landing(t, { start = 6, end = 56, proof = '', refuse = false, lose = false, outage = false }) {
+  const original = process.env;
+  process.env = { ...env };
+  t.after(() => { process.env = original; });
+  const dir = temporary(t);
+  cpSync(join(root, 'scripts'), dir, { recursive: true });
+  writeFileSync(join(dir, 'check-lock.mjs'), 'export const holder = () => null, describe = String;');
+  writeFileSync(join(dir, 'race-push.mjs'), 'export const racePushProblem = () => null;');
+  const { land } = await import(join(dir, 'land.mjs'));
+  const { cwd, id } = setup(t)('A');
+  const who = { letter: 'A', session: id };
+  const marker = join(cwd, '.harness-check');
+  writeFileSync(marker, readFileSync(marker, 'utf8') + proof);
+  writeFileSync(join(cwd, '.harness-born'), new Date().toISOString());
+  writeFileSync(join(cwd, '.git/info/exclude'), '.harness-*\n');
+  const origin = git(cwd, "remote", "get-url", "origin");
+  const epoch = Date.now();
+  let minute = 0, checks = 0, pushes = 0;
+  const clock = () => epoch + minute * 60000;
+  const lines = [];
+  const result = await land({
+    cwd, who, clock, log: line => lines.push(line), postgres: true, renewTickMs: 5,
+    steps: {
+      install: async () => true,
+      rebase: async () => {
+        minute = start;
+        if (outage) git(cwd, 'remote', 'set-url', 'origin', join(dir, 'offline'));
+        return true;
+      },
+      check: async () => {
+        checks++;
+        if (lose) {
+          const { release } = await import('../scripts/lease.mjs');
+          assert.ok(release(cwd, who, clock()).ok);
+        }
+        if (outage) git(cwd, 'remote', 'set-url', 'origin', origin);
+        if (outage || (minute < 31 && end >= 31)) {
+          minute = Math.max(minute, 31);
+          await new Promise(resolve => setTimeout(resolve, 30));
+        }
+        minute = end;
+        return true;
+      },
+      push: async () => ++pushes > Number(refuse),
+    },
+  });
+  return { ...result, checks, pushes, lines: lines.join('\n') };
+}
+
+test('a fifty-minute check starting six minutes in saves its renewal for minute 31', async t => {
+  const r = await landing(t, {});
+  assert.equal(r.code, 0, r.lines);
+  assert.match(r.lines, /during the check: renewed/);
+  assert.equal(r.pushes, 1);
+});
+
+test('a late check renews before it starts', async t => {
+  const r = await landing(t, { start: 33 });
+  assert.equal(r.code, 0, r.lines);
+  assert.match(r.lines, /before the check: renewed/);
+});
+
+test('expiry after the one renewal blocks push', async t => {
+  const r = await landing(t, { start: 39, end: 80 });
+  assert.equal(r.code, 1, r.lines);
+  assert.equal(r.pushes, 0);
+  assert.match(r.why, /no landing lease/);
+});
+
+test('loss of ownership during a check blocks push', async t => {
+  const r = await landing(t, { lose: true, end: 8 });
+  assert.equal(r.pushes, 0);
+  assert.match(r.why, /no landing lease/);
+});
+
+test('exact database evidence permits reuse, a refused push triggers a fresh check', async t => {
+  const r = await landing(t, { proof: 'pass: full\npass: postgres\n', refuse: true });
+  assert.equal(r.code, 0, r.lines);
+  assert.equal(r.checks, 1);
+  assert.equal(r.pushes, 2);
+  assert.match(r.lines, /during the re-check: renewed/);
+});
+
+test('a transient lease read failure is retried during the check', async t => {
+  const r = await landing(t, { start: 32, outage: true });
+  assert.equal(r.code, 0, r.lines);
+  assert.match(r.lines, /during the check: renewed/);
+});

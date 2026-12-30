@@ -27,13 +27,11 @@
  *      well within the RESERVE_MS turn;
  *   3. on its turn, holding the lease: `scripts/push.sh --rebase` (the fetch, the rebase and the
  *      review-trailer and fixture checks push.sh runs, one copy of them), the install again
- *      (whatever main's commits changed in the dependencies, before the keep is decided and
+ *      (whatever main's commits changed in the dependencies, before reuse is decided and
  *      before any check; it stops at once if that fails), then `pnpm check:local`
  *      (`--postgres` when started with it), renews the lease once if under RENEW_UNDER_MS is left,
- *      and `pnpm push`. A check under the lease renews it first when under CHECK_NEEDS_MS is left,
- *      and looks every RENEW_TICK_MS while it runs (a re-check after push.sh refused the keep
- *      once began late in the lease and outlived it); the lease renews once only, so the second
- *      look acts only when the first had no need to.
+ *      and `pnpm push`. Look before each check, during it and before each push.
+ *      Spend the one renewal only when under RENEW_UNDER_MS remains.
  *
  * A conflicting rebase, moved trailers, a failed check or a refused push releases the lease at once,
  * leaves the queue (`unwait`) and exits 1 with the reason; it exits 0 once it has landed, saying the
@@ -57,8 +55,8 @@
  * poll's sleep ends, and at the next step boundary it releases the lease, leaves the queue and exits
  * 1; a push that landed still exits 0.
  *
- * The steps (`install`, `rebase`, `keep`, `check`, `push`, each `(worktree, stop) => Promise<boolean>`),
- * the clock and the sleep are injectable for its tests (scripts/land.test.mjs); the command line
+ * The steps (`install`, `rebase`, `check`, `push`, each `(worktree, stop) => Promise<boolean>`),
+ * the clock and the sleep are injectable for its tests (tests/lease.test.mjs); the command line
  * has no way to skip a step.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -76,11 +74,14 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clearInterval, setInterval } from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
+import { canReuse, renewalDue, RENEW_UNDER_MS } from './landing-policy.mjs';
+export { RENEW_UNDER_MS };
 import { refreshInputs } from './land-inputs.mjs';
 import { describe as describeHolder, holder as defaultCheckHolder } from './check-lock.mjs';
 import {
   sameOwner,
   readTip,
+  requireProblem,
   readiness,
   release,
   stateOf,
@@ -94,14 +95,6 @@ import { racePushProblem } from './race-push.mjs';
 /** How often the lander polls the lease, plus up to JITTER_MS, well inside a RESERVE_MS turn. */
 export const POLL_MS = 20_000;
 export const JITTER_MS = 5_000;
-/** Renew the lease before the push, or while a check runs under it, when less than this is left. */
-export const RENEW_UNDER_MS = 10 * 60_000;
-/**
- * Renew before a check under the lease starts when less than this is left of it: a full check
- * takes about 25 minutes, so one started on a shorter lease would outlive it
- * (a re-check after a refused keep once did).
- */
-export const CHECK_NEEDS_MS = 35 * 60_000;
 /** How often a check under the lease looks at what is left of it, to renew in time. */
 export const RENEW_TICK_MS = 60_000;
 /** The branch the lander's worktree lands from (push.sh accepts it beside main). */
@@ -205,12 +198,17 @@ export const run =
       });
     });
 
-/** The first line of file `path`, trimmed, or null. */
-function readFirstLine(path) {
+// Read the current worktree after the rebase. Queue readiness alone is insufficient.
+function exactPass(wt, remote, postgres) {
   try {
-    return readFileSync(path, 'utf8').split('\n')[0].trim() || null;
+    const tree = out(wt, ['rev-parse', '--verify', 'HEAD^{tree}']);
+    const base = out(wt, ['rev-parse', '--verify', `refs/remotes/${remote}/main^{commit}`]);
+    if (!base || git(wt, ['merge-base', '--is-ancestor', base, 'HEAD']).status !== 0 ||
+        out(wt, ['status', '--porcelain', '--untracked-files=normal']) !== '') return false;
+    return canReuse(readFileSync(join(wt, '.harness-check'), 'utf8'), tree, base,
+      postgres ? ['full', 'postgres'] : ['full']);
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -222,34 +220,6 @@ export function defaultSteps(fd, stop, { postgres = false } = {}) {
       (await r(wt, 'pnpm', ['install', '--offline', '--frozen-lockfile'])) ||
       r(wt, 'pnpm', ['install', '--prefer-offline', '--frozen-lockfile']),
     rebase: (wt) => r(wt, join(wt, 'scripts', 'push.sh'), ['--rebase']),
-    // The keep: the check before the rebase stands when origin/main's copy proves the rebase brought in
-    // only check-inert commits and HEAD is exactly `sha` rebased; push.sh proves it again on the
-    // tree it pushes and runs the script tests there. Never with --postgres: the race tests must
-    // run on the tree that is pushed.
-    // true when the check stands; otherwise why not, the Tidy-recheck cause: `moved`
-    // when origin/main's copy refused the keep, `other` when it had nothing to judge with.
-    keep: async (wt, sha) => {
-      if (postgres) return 'postgres';
-      const marker = readFirstLine(join(wt, '.harness-check'));
-      const base = out(wt, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/main^{commit}']);
-      if (marker === null || base === null) return 'other';
-      const code = await r(
-        wt,
-        'node',
-        [
-          join(wt, 'scripts', 'base-gate.mjs'),
-          '--kept',
-          marker,
-          '--before',
-          sha,
-          '--base',
-          base,
-          '--rebased',
-        ],
-        { exitCode: true },
-      );
-      return code === 0 ? true : code === 1 ? 'moved' : 'other';
-    },
     check: (wt) => r(wt, 'pnpm', ['check:local', ...(postgres ? ['--postgres'] : [])]),
     push: (wt, stop, args = []) => r(wt, join(wt, 'scripts', 'push.sh'), args, { shielded: true }),
   };
@@ -289,7 +259,6 @@ export async function land({
   random = Math.random,
   pollMs = POLL_MS,
   jitterMs = JITTER_MS,
-  checkNeedsMs = CHECK_NEEDS_MS,
   renewUnderMs = RENEW_UNDER_MS,
   renewTickMs = RENEW_TICK_MS,
   postgres = false,
@@ -315,7 +284,7 @@ export async function land({
       const tip = readTip(wt, remote);
       const held = stateOf(tip.history, clock(), tip.records).holder;
       if (!held || !sameOwner(held, who)) return 'not held';
-      if (held.expires - clock() >= underMs) return null;
+      if (!renewalDue(held.expires - clock(), underMs)) return null;
       const renewed = take(wt, who, clock(), remote, { renewOnly: true });
       log(`land: renewing the lease ${when}: ${renewed.ok ? 'renewed' : renewed.why}`);
       return renewed.ok ? 'renewed' : /renewed once/.test(renewed.why) ? 'spent' : null;
@@ -324,13 +293,13 @@ export async function land({
       return null;
     }
   };
-  // A check under the lease: renewed first if it would outlive the lease, and looked at every
+  // A check under the lease: use the same threshold before and during it, checking every
   // renewTickMs while it runs. The lease renews once only, so the looks
   // stop once it is renewed, spent or no longer this session's.
   const checkUnderLease = async (why) => {
     const settled = (outcome) => outcome !== null;
     let tick = null;
-    if (!settled(renewUnder(checkNeedsMs, `before the ${why}`))) {
+    if (!settled(renewUnder(renewUnderMs, `before the ${why}`))) {
       tick = setInterval(() => {
         if (settled(renewUnder(renewUnderMs, `during the ${why}`))) clearInterval(tick);
       }, renewTickMs);
@@ -462,47 +431,41 @@ export async function land({
     return { code: 0, why: 'nothing left to land after the rebase' };
   }
   if (stop.signal !== null) return stopped();
-  // Install again after every rebase, before the keep is decided and before any check,
+  // Install again after every rebase, before reuse is decided and before any check,
   // so a dependency main brought in (or dropped) is what the check runs with. A no-op of seconds
   // when nothing changed; a hand-kept list of install inputs could drift.
   if (!(await steps.install(wt, stop))) return stopped() ?? giveUp(REINSTALL_FAILED);
   if (stop.signal !== null) return stopped();
-  // Keep the check across an inert rebase when the base's copy proves it; else check again.
-  // Never with --postgres, here as well as in defaultSteps' keep: the race tests run
-  // on the tree that is pushed, so `check` runs again with --postgres.
-  // The keep's answer: true, or why the check runs again (a step that answers false: `moved`).
-  const verdict = postgres
-    ? 'postgres'
-    : typeof steps.keep === 'function'
-      ? await steps.keep(wt, sha, stop)
-      : 'other';
-  const kept = verdict === true;
-  const cause = kept ? null : typeof verdict === 'string' ? verdict : 'moved';
-  if (stop.signal !== null) return stopped();
+  const kept = exactPass(wt, remote, postgres);
   if (kept) {
-    log('land: the rebase brought in only check-inert commits; the check before it stands.');
+    log('land: exact tree, base and required checks match the recorded pass.');
   } else if (!(await checkUnderLease('check'))) {
     return stopped() ?? giveUp('check:local failed on the rebased tree (see the log)');
   }
   if (stop.signal !== null) return stopped();
 
-  // Renew once if the check left little of the lease (push.sh wants 2 minutes of it).
-  renewUnder(renewUnderMs, 'before the push');
-  // The push is let finish even when a stop arrives during it: a landing is never cut in half.
-  let pushed = await steps.push(wt, stop, kept ? ['--kept-before', sha] : ['--recheck', cause]);
+  // The project push gate must also revalidate the lease and marker on its own fetch.
+  const pushProblem = () => {
+    renewUnder(renewUnderMs, 'before the push');
+    try {
+      return requireProblem(wt, who, clock(), remote);
+    } catch (error) {
+      return `cannot verify lease: ${error.message}`;
+    }
+  };
+  const problem = pushProblem();
+  if (problem) return giveUp(problem);
+  // Use the normal marker gate even for reuse. Never request an inert-rebase exemption.
+  let pushed = await steps.push(wt, stop, kept ? [] : ['--recheck', postgres ? 'postgres' : 'other']);
   if (!pushed && kept && stop.signal === null) {
-    // push.sh refused the keep on its own fetch (main moved by a non-inert commit, or the script
-    // tests failed there); it kept the lease, so check again under it and push plainly.
-    log('land: push.sh refused the keep; checking again under the lease.');
-    // push.sh's own fetch and rebase may have moved main again, so install again here. No install
-    // follows this one: if main moves again before the plain push, push.sh's tree-bound marker
-    // refuses it.
+    log('land: push refused the recorded pass; checking again under the lease.');
     if (!(await steps.install(wt, stop))) return stopped() ?? giveUp(REINSTALL_FAILED);
-    // This check starts late in the lease, so it renews first, and while it runs.
     if (!(await checkUnderLease('re-check'))) {
       return stopped() ?? giveUp('check:local failed on the rebased tree (see the log)');
     }
-    renewUnder(renewUnderMs, 'before the push');
+    if (stop.signal !== null) return stopped();
+    const retryProblem = pushProblem();
+    if (retryProblem) return giveUp(retryProblem);
     pushed = await steps.push(wt, stop, ['--recheck', 'keep-refused']);
   }
   if (!pushed) return giveUp('pnpm push refused (see the log)');

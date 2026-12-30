@@ -62,3 +62,9 @@ How:
 
 The same applies to the operations lead, and to any advisor the owner keeps. A session that falls
 under its throughput thresholds is replaced early.
+
+## After an alert
+
+Assign the finding and a checkpoint. Recheck overdue items at the next sweep and
+escalate missed checkpoints promptly. A quiet watchdog alone cannot close an incident.
+Follow [recovery and verification](09-recovery-and-verification.md).

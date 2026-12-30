@@ -24,14 +24,15 @@ The demo and tests run offline without package installation, credentials or hook
 
 ```sh
 node --test --test-name-pattern="^demo:" tests/lease.test.mjs
-node --test tests/lease.test.mjs
+node --test tests/*.test.mjs
 ```
 
 The first command creates a disposable local bare remote and two clones. A takes the lease,
 B queues, A releases, and B gets the reserved turn. A cannot jump the queue. The demo ends
 with a free lease and removes its temporary files. It uses synthetic check records to exercise
 queue behaviour. The second command runs the full regression suite, including concurrent
-claims, duplicate IDs, renewal, expiry, hook behaviour and stale worktree inputs.
+claims, duplicate IDs, renewal, expiry, hook behaviour, stale worktree inputs, late renewal and exact check reuse.
+The lander tests use local Git and simulated project checks and pushes.
 
 ## What you get
 
@@ -79,9 +80,9 @@ are files on main, and the clock is two scheduled sweeps a day and a two-hourly 
 
 | Path         | What it holds                                                                                   |
 | ------------ | ----------------------------------------------------------------------------------------------- |
-| `docs/`      | Eight short notes: how a change reaches main, the roles, starting and handing over a session, the review rules, the landing lease, the sweeps and the watchdog, the review budget, and the decisions to settle on day one |
+| `docs/`      | Ten short notes including [recovery](docs/09-recovery-and-verification.md), [release rehearsal](docs/10-release-rehearsal.md), [the optional manager trial](docs/02-roles.md#optional-experiment--engineering-manager), how a change reaches main, starting and handing over a session, the review rules, the landing lease, the sweeps and the watchdog, the review budget, and the decisions to settle on day one |
 | `rules/`     | The generic core of the contribution rules and of the page a coding agent reads first            |
-| `scripts/`, `hooks/` | The landing lease and the background lander, whole; three hook entry points; a guide to the scripts that are described but not yet included |
+| `scripts/`, `hooks/` | The standalone lease and a lander requiring integration; three hook entry points; a guide to the scripts that are described but not yet included |
 | `templates/` | Illustrative skeletons of the files the harness reads and writes                                |
 
 Start with `docs/01-how-a-change-reaches-main.md`. Then read `docs/08-day-one-decisions.md`
@@ -139,6 +140,7 @@ The private build used a Git lease and a background lander. The following change
 specific to this reference edition and have **not yet run in the private build**.
 Each is marked as adopted once it has run there.
 
+- Requiring [exact tree, base and lane evidence](docs/05-landing-lease.md#reusing-a-check) for check reuse.
 - Checking both the role letter and the run ID for lease and queue ownership.
 - Persisting an opaque run ID in each clone and providing the optional `rotate-id` command.
 - Refreshing the landing worktree's inputs with `land-inputs.mjs`.

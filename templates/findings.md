@@ -13,3 +13,6 @@ Log a question only the owner can answer as a decision finding. Carry on with th
 rules require the owner's approval first. Changes to the gate, security, money or anything
 irreversible always require prior owner approval.
 Record the default and its cost.
+
+Link an open incident to its [recovery record](recovery.md). Record who independently
+confirmed recovery and how before closing it. Carry unresolved work into the handoff.

@@ -27,8 +27,8 @@ branch.
    says that tree passed on a recent enough main.
 5. **Land.** The queue is the landing lease (`05-landing-lease.md`). Holding it, the lander
    rebases onto main, reinstalls dependencies, and decides whether the earlier pass still stands:
-   if every commit the rebase brought in is on a list of paths that cannot change the check's
-   verdict, it does; otherwise the check runs again on the combined tree, on whichever lane that
+   the [tree, base and required passes](05-landing-lease.md#reusing-a-check) must all match.
+   Otherwise the check runs again on the combined tree, on whichever lane that
    tree then qualifies for (below). Then `push.sh` checks the lease, the marker and the day's
    limits once more, `tidy.mjs` adds one generated commit on top, and both go to main. The lease
    is released.

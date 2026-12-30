@@ -33,3 +33,25 @@ replaced every couple of days (see `06-sweeps-watchdog-rotation.md`).
 
 Cloud credentials, account ids, secrets, payment details and the release window. No session
 holds any of them. Sessions write and check the instructions; a person runs them.
+
+## Optional experiment — Engineering Manager
+
+Try this only if deciding what to do next is taking time away from technical coordination.
+The original team can keep operating without it.
+
+| Role | Decision boundary |
+| --- | --- |
+| Owner | Sets objectives, reserves consequential decisions and can end the trial. |
+| Manager | Within approved objectives, orders work, explains why, assigns responsibility and checkpoints, and follows delivery through independent verification. |
+| Operations lead | Chooses how, assesses feasibility, coordinates builders and reviews, handles technical recovery and session replacement. Can stop unsafe work with evidence and a safer alternative. |
+| Advisor | Gives independent advice directly to the owner, outside the delivery chain. |
+
+Record priorities in the shared register through the lead. The manager cannot approve a gate
+change, write code, deploy, access secrets, take the lease or overrule a safety stop. Keep
+authorised work moving without waiting for a manager response. Enforce access separately.
+
+For a 48-hour trial, record the first verified status update and expiry in UTC. Allow one
+active manager. Retire the old session and verify its replacement before transferring the
+role, retaining the original expiry. At expiry return coordination to the lead unless the owner
+renews the trial. Compare time blocked on priorities, missed checkpoints and extra waits
+with the previous period. Drop the role if it merely adds another queue.
